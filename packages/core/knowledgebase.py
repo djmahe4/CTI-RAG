@@ -282,8 +282,24 @@ class KnowledgeBase:
         return file_infos
 
     def url_to_chunk(self, url, params=None):
-        """WillurlConvert to Segment，ReadurlContents，and convert to a segment"""
-        raise NotImplementedError("Not implemented")
+        """Convert URL contents into chunked nodes using BrowserIngestor."""
+        from ..plugins._browser_ingestor import BrowserIngestor
+
+        params = params or {}
+        fetched = BrowserIngestor().fetch(url, actions=params.get("actions"))
+        nodes = chunk(fetched.get("text", ""), params=params)
+        file_id = "file_" + hashstr(url)
+        return {
+            file_id: {
+                "file_id": file_id,
+                "filename": fetched.get("title") or url,
+                "path": url,
+                "type": "url",
+                "status": "waiting",
+                "created_at": time.time(),
+                "nodes": [node.dict() for node in nodes],
+            }
+        }
 
     def add_chunks(self, db_id, file_chunks):
         """Add Segment"""

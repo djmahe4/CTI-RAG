@@ -129,6 +129,46 @@ async def add_by_chunks(db_id: str = Body(...), file_chunks: dict = Body(...)):
     return JSONResponse(status_code=200, content={"task_id": task_id, "status": "queued"})
 
 
+@data.post("/add-by-url")
+async def add_by_url(db_id: str = Body(...), url: str = Body(...), params: dict = Body(default={})):
+    """Ingest a URL into the knowledge base in the background: return 200 + task_id immediately."""
+    task_id = str(uuid.uuid4())
+    redis = await _redis_task_manager._get_redis()
+    await redis.set(
+        f"task:{task_id}",
+        json.dumps({"status": "queued", "message": None}),
+        ex=_redis_task_manager.expire_time
+    )
+
+    async def _worker():
+        try:
+            loop = asyncio.get_event_loop()
+            file_chunks = await loop.run_in_executor(
+                executor,
+                lambda: knowledge_base.url_to_chunk(url, params=params)
+            )
+            await loop.run_in_executor(
+                executor,
+                lambda: knowledge_base.add_chunks(db_id, file_chunks)
+            )
+            await redis.set(
+                f"task:{task_id}",
+                json.dumps({"status": "success", "message": "URL Add Completed"}),
+                ex=_redis_task_manager.expire_time
+            )
+        except Exception as e:
+            logger.error(f"Failed to add URL: {e}, {traceback.format_exc()}")
+            await redis.set(
+                f"task:{task_id}",
+                json.dumps({"status": "failed", "message": str(e)}),
+                ex=_redis_task_manager.expire_time
+            )
+
+    asyncio.create_task(_worker())
+
+    return JSONResponse(status_code=200, content={"task_id": task_id, "status": "queued"})
+
+
 @data.get("/task-status")
 async def get_task_status(task_id: str):
     redis = await _redis_task_manager._get_redis()
@@ -200,7 +240,7 @@ async def upload_file(
         raise HTTPException(status_code=400, detail="No selected file")
 
     # Document type white list authentication
-    ALLOWED_EXTENSIONS = {'.txt', '.pdf', '.docx', '.doc', '.md', '.csv', '.json', '.xml', '.html', '.htm'}
+    ALLOWED_EXTENSIONS = {'.txt', '.pdf', '.docx', '.doc', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.png', '.jpg', '.jpeg', '.webp'}
     MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 
     basename, ext = os.path.splitext(file.filename)
