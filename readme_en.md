@@ -188,6 +188,17 @@ Key features:
 - Graph completion capability
 - Explainability guarantee
 
+### Vision, Computer-Use & Obsidian Wiki Extensions
+
+- **Vision-Assisted & Image Ingestion** (`packages/plugins/_vision.py`, `packages/core/indexing.py`):
+  - Uses `should_use_vision` / `calculate_image_coverage_ratio` heuristics on sparse or visual-heavy PDF pages, plus direct `.png`, `.jpg`, `.jpeg`, `.webp` uploads via `POST /data/upload`.
+  - Routes images/rendered pages through `VisionPlugin` (multimodal LLM with `RapidOCR` offline fallback).
+- **Computer-Use URL Ingestion** (`packages/plugins/_browser_ingestor.py`, `POST /data/add-by-url`):
+  - Implements `KnowledgeBase.url_to_chunk` with SSRF URL validation (`validate_target_url`), anti-bot/CAPTCHA detection (`detect_blocked_page`), bounded Playwright actions, and screenshot-to-Vision fallback for canvas/DOM-sparse pages.
+- **Obsidian Wiki & Pluggable CTI Mappers** (`packages/plugins/_obsidian_wiki.py`, `packages/plugins/_cti_mapper.py`, `rag/api/routers/wiki_api.py`):
+  - `CTIMapperRegistry` includes pluggable `CVEMapper`, `CWEMapper`, and `MitreTTPMapper` extractors.
+  - Exposes `POST /wiki/sync`, `GET /wiki/tree`, `GET /wiki/note`, and `GET /wiki/graph` to maintain Obsidian Markdown vaults with YAML frontmatter, `[[WikiLinks]]`, stub notes, backlinks, and `obsidian://open` deep-links.
+
 ## Frontend Interface
 
 Frontend project repository: [https://github.com/rstarall/br-cti-chat](https://github.com/rstarall/br-cti-chat)
