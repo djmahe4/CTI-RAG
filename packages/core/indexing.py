@@ -7,7 +7,8 @@ from llama_index.core.node_parser import SentenceSplitter
 from llama_index.readers.file import FlatReader, DocxReader
 
 from ..utils import hashstr, logger
-from ..plugins import ocr
+from ..plugins import ocr, vision
+from ..plugins._vision import calculate_image_coverage_ratio, should_use_vision
 
 
 def chunk(text_or_path, params=None):
@@ -52,7 +53,7 @@ def chunk(text_or_path, params=None):
                 docs = [Document(id_=hashstr(text_or_path), text=content)]
             except Exception:
                 docs = DocxReader().load_data(Path(text_or_path))
-        elif file_type in [".doc", ".csv", ".xlsx", ".xls"]:
+        elif file_type in [".doc", ".csv", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".webp"]:
             # Other common office files, read as plain text before chunking
             try:
                 text_content = read_text(text_or_path)
@@ -99,7 +100,8 @@ def plainreader(file_path):
     return text
 
 def read_text(file, params=None):
-    support_format = [".pdf", ".txt", ".md", ".doc", ".csv", ".xlsx", ".xls"]
+    IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
+    support_format = [".pdf", ".txt", ".md", ".doc", ".csv", ".xlsx", ".xls", *IMAGE_EXTENSIONS]
     assert os.path.exists(file), "File not found"
     logger.info(f"Try to read file {file}")
 
@@ -121,7 +123,33 @@ def read_text(file, params=None):
             parts = []
             for i in range(len(doc)):
                 page = doc.load_page(i)
-                parts.append(page.get_text() or "")
+                page_text = page.get_text() or ""
+                try:
+                    image_rects = [
+                        tuple(bbox)
+                        for img in page.get_images(full=True)
+                        for bbox in page.get_image_rects(img[0])
+                    ]
+                    page_rect = tuple(page.rect)
+                    ratio = calculate_image_coverage_ratio(page_rect, image_rects)
+                    if should_use_vision(ratio, page_text):
+                        import tempfile
+                        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                            tmp_png = tmp.name
+                        try:
+                            page.get_pixmap(dpi=150).save(tmp_png)
+                            vis_desc = vision.describe_image(
+                                tmp_png,
+                                doc_name=f"{os.path.basename(file)} (page {i + 1})",
+                            )
+                            if vis_desc:
+                                page_text = f"{page_text}\n\n[Visual Content - Page {i + 1}]\n{vis_desc}".strip()
+                        finally:
+                            if os.path.exists(tmp_png):
+                                os.remove(tmp_png)
+                except Exception as vis_err:
+                    logger.warning(f"Vision fallback failed on page {i + 1} of {file}: {vis_err}")
+                parts.append(page_text)
             text = "\n\n".join(parts)
             if text.strip():
                 return text
@@ -141,6 +169,9 @@ def read_text(file, params=None):
 
     elif file.endswith(".doc"):
         return docreader(file)
+
+    elif file.lower().endswith(IMAGE_EXTENSIONS):
+        return vision.describe_image(file, doc_name=os.path.basename(file))
 
     else:
         logger.error(f"File format not supported, only support {support_format}")
