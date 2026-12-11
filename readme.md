@@ -405,7 +405,7 @@ neo4j / 12345678
 
 Frontend repository:
 
-[https://github.com/rstarall/br-cti-chat](https://github.com/rstarall/br-cti-chat)
+[https://github.com/djmahe4/br-cti-chat](https://github.com/djmahe/br-cti-chat)
 
 For frontend integration, read [Frontend API Guide](docs/frontend-api-guide.md) first, especially the line-by-line JSON streaming response of `/chat/stream` and `thread_id` persistence logic.
 
